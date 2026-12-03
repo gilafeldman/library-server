@@ -1,16 +1,22 @@
-const mongoose = require('mongoose');
-const Book = require('../models/book.model');
-const { users } = require('../db');
 
-// Creates an Error with an HTTP status, to pass on with next(...)
+
+const fs = require('fs');
+const path = require('path');
+const mongoose = require('mongoose');
+const { PUBLIC_DIR } = require('../middlewares/upload'); 
+const Book = require('../models/book.model');
+const User = require('../models/user.model');
+
+const { CATEGORIES } = Book;
+
+
 const httpError = (status, message) => {
   const error = new Error(message);
   error.status = status;
   return error;
 };
 
-// Fields the client may set when adding/updating a book.
-// isBorrowed and borrows change only through borrow / return.
+
 const EDITABLE_FIELDS = ['name', 'price', 'categories', 'supplier'];
 
 const pickEditable = (body = {}) => {
@@ -23,7 +29,6 @@ const pickEditable = (body = {}) => {
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// GET /books?page=1&limit=10&name=...
 const getAllBooks = async (req, res, next) => {
   const page = Number(req.query.page ?? 1);
   const limit = Number(req.query.limit ?? 10);
@@ -83,37 +88,20 @@ const addBook = async (req, res, next) => {
   }
 };
 
-// PUT /books/:id   - replaces all the book details (except borrow fields)
-// PATCH /books/:id - updates only the fields that were sent
+
 const updateBook = async (req, res, next) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) {
     return next(httpError(400, `"${id}" is not a valid book code`));
   }
 
-  const body = req.body || {};
-  const blockedFields = Object.keys(body).filter((field) => !EDITABLE_FIELDS.includes(field));
-  if (blockedFields.length > 0) {
-    return next(httpError(400, `These fields cannot be updated here: ${blockedFields.join(', ')}`));
-  }
 
-  const updates = pickEditable(body);
-  let update;
+  const updates = pickEditable(req.body);
+  const update = { $set: updates };
 
-  if (req.method === 'PUT') {
-    const missing = ['name', 'price'].filter((field) => updates[field] === undefined);
-    if (missing.length > 0) {
-      return next(httpError(400, `PUT needs all the book details. Missing: ${missing.join(', ')}`));
-    }
-    update = { $set: { categories: [], ...updates } };
-    if (updates.supplier === undefined) {
-      update.$unset = { supplier: 1 };
-    }
-  } else {
-    if (Object.keys(updates).length === 0) {
-      return next(httpError(400, 'Send at least one field to update'));
-    }
-    update = { $set: updates };
+ 
+  if (req.method === 'PUT' && updates.supplier === undefined) {
+    update.$unset = { supplier: 1 };
   }
 
   try {
@@ -127,26 +115,44 @@ const updateBook = async (req, res, next) => {
   }
 };
 
-// PATCH /books/:id/borrow   body: { "userCode": 1 }
+
+const getBooksByCategory = async (req, res, next) => {
+  const category = req.params.category.trim().toLowerCase();
+  if (!CATEGORIES.includes(category)) {
+    return next(httpError(400, `Unknown category "${category}". Use one of: ${CATEGORIES.join(', ')}`));
+  }
+
+  try {
+    const books = await Book.find({ categories: category });
+    res.json(books);
+  } catch (error) {
+    next(error);
+  }
+};
+
+
 const borrowBook = async (req, res, next) => {
   const { id } = req.params;
+  const userId = req.body?.userId ?? req.user.id; 
   if (!mongoose.isValidObjectId(id)) {
     return next(httpError(400, `"${id}" is not a valid book code`));
   }
 
-  const userCode = Number(req.body?.userCode);
-  const user = users.find((u) => u.code === userCode);
-  if (!user) {
-    return next(httpError(404, `User ${req.body?.userCode} not found`));
+  if (req.user.role !== 'admin' && req.user.id !== userId) {
+    return next(httpError(403, 'You can borrow books only for yourself'));
   }
 
   try {
-    // Updates the book only if it is not borrowed right now
+    const user = await User.findById(userId);
+    if (!user) {
+      return next(httpError(404, `User ${userId} not found`));
+    }
+
     const book = await Book.findOneAndUpdate(
       { _id: id, isBorrowed: false },
       {
         $set: { isBorrowed: true },
-        $push: { borrows: { date: req.currentDate, userCode } },
+        $push: { borrows: { date: req.currentDate, userId: user._id } },
       },
       { new: true },
     );
@@ -159,14 +165,18 @@ const borrowBook = async (req, res, next) => {
       return next(httpError(409, `Book ${id} is already borrowed`));
     }
 
-    user.borrowedBooks.push(book.id);
+    await User.updateOne(
+      { _id: user._id },
+      { $push: { borrowedBooks: { code: book._id, name: book.name } } },
+    );
+
     res.json(book);
   } catch (error) {
     next(error);
   }
 };
 
-// PATCH /books/:id/return
+
 const returnBook = async (req, res, next) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) {
@@ -174,7 +184,6 @@ const returnBook = async (req, res, next) => {
   }
 
   try {
-    // Updates the book only if it is borrowed right now
     const book = await Book.findOneAndUpdate(
       { _id: id, isBorrowed: true },
       { $set: { isBorrowed: false } },
@@ -189,12 +198,7 @@ const returnBook = async (req, res, next) => {
       return next(httpError(409, `Book ${id} is not borrowed`));
     }
 
-    // The user who holds the book is the one in the last borrow record
-    const lastBorrow = book.borrows[book.borrows.length - 1];
-    const user = lastBorrow && users.find((u) => u.code === lastBorrow.userCode);
-    if (user) {
-      user.borrowedBooks = user.borrowedBooks.filter((code) => code !== book.id);
-    }
+    await User.updateMany({}, { $pull: { borrowedBooks: { code: book._id } } });
 
     res.json(book);
   } catch (error) {
@@ -202,7 +206,6 @@ const returnBook = async (req, res, next) => {
   }
 };
 
-// DELETE /books/:id
 const deleteBook = async (req, res, next) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) {
@@ -215,10 +218,7 @@ const deleteBook = async (req, res, next) => {
       return next(httpError(404, `Book ${id} not found`));
     }
 
-    // A deleted book cannot stay in a user's borrowed list
-    users.forEach((user) => {
-      user.borrowedBooks = user.borrowedBooks.filter((code) => code !== book.id);
-    });
+    await User.updateMany({}, { $pull: { borrowedBooks: { code: book._id } } });
 
     res.json({ message: `Book ${id} deleted`, book });
   } catch (error) {
@@ -226,9 +226,39 @@ const deleteBook = async (req, res, next) => {
   }
 };
 
+
+const uploadBookImage = async (req, res, next) => {
+  const { id } = req.params;
+
+  if (!req.file) {
+    return next(httpError(400, 'Send an image file in a form field named "image"'));
+  }
+
+  try {
+    const imageUrl = `/${req.file.filename}`;
+
+    const oldBook = await Book.findByIdAndUpdate(id, { $set: { image: imageUrl } });
+
+    if (!oldBook) {
+      fs.unlink(req.file.path, () => {});
+      return next(httpError(404, `Book ${id} not found`));
+    }
+
+    if (oldBook.image) {
+      fs.unlink(path.join(PUBLIC_DIR, path.basename(oldBook.image)), () => {});
+    }
+
+    res.json({ ...oldBook.toJSON(), image: imageUrl });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
+  uploadBookImage,
   getAllBooks,
   getBookById,
+  getBooksByCategory,
   addBook,
   updateBook,
   borrowBook,

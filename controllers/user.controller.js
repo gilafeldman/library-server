@@ -1,52 +1,72 @@
-const { users } = require('../db');
 
-// Creates an Error with an HTTP status, to pass on with next(...)
+
+const User = require('../models/user.model');
+
+const { generateToken } = User;
+
 const httpError = (status, message) => {
   const error = new Error(message);
   error.status = status;
   return error;
 };
 
-// Never send the password back to the client
-const withoutPassword = ({ password, ...user }) => user;
 
-// POST /users/sign-up   body: { "username", "email", "password" }
-const signUp = (req, res, next) => {
-  const { username, email, password } = req.body || {};
-
-  if (!username || !email || !password) {
-    return next(httpError(400, 'username, email and password are required'));
+const getAllUsers = async (req, res, next) => {
+  try {
+    const users = await User.find();
+    res.json(users);
+  } catch (error) {
+    next(error);
   }
-  if (users.some((u) => u.email === email)) {
-    return next(httpError(409, `A user with email ${email} already exists`));
-  }
-
-  const code = users.length > 0 ? Math.max(...users.map((u) => u.code)) + 1 : 1;
-  const newUser = { code, username, email, password, borrowedBooks: [] };
-  users.push(newUser);
-
-  res.status(201).json(withoutPassword(newUser));
 };
 
-// POST /users/sign-in   body: { "email", "password" }
-const signIn = (req, res, next) => {
-  const { email, password } = req.body || {};
+const signUp = async (req, res, next) => {
+  const { username, email, phone, password } = req.body;
 
-  if (!email || !password) {
-    return next(httpError(400, 'email and password are required'));
+  try {
+    const user = await User.create({ username, email, phone, password });
+    const token = generateToken(user);
+    res.status(201).json({ token, user }); // 201 = נוצר בהצלחה
+  } catch (error) {
+    next(error);
   }
-
-  const user = users.find((u) => u.email === email && u.password === password);
-  if (!user) {
-    return next(httpError(401, 'Wrong email or password'));
-  }
-
-  res.json({ message: `Welcome ${user.username}`, user: withoutPassword(user) });
 };
 
-// GET /users
-const getAllUsers = (req, res) => {
-  res.json(users.map(withoutPassword));
+
+const signIn = async (req, res, next) => {
+  const { email, password } = req.body;
+
+  try {
+    const user = await User.checkPassword(email, password);
+    if (!user) {
+      return next(httpError(401, 'Wrong email or password'));
+    }
+    const token = generateToken(user);
+    res.json({ message: `Welcome ${user.username}`, token, user });
+  } catch (error) {
+    next(error);
+  }
 };
 
-module.exports = { signUp, signIn, getAllUsers };
+const updateUser = async (req, res, next) => {
+  const { id } = req.params;
+
+  if (req.user.id !== id) {
+    return next(httpError(403, 'You can update only your own user'));
+  }
+
+  try {
+    const user = await User.findById(id);
+    if (!user) {
+      return next(httpError(404, `User ${id} not found`));
+    }
+
+    Object.assign(user, req.body);
+    await user.save();
+    res.json(user);
+  } catch (error) {
+    next(error); 
+  }
+};
+
+module.exports = { signUp, signIn, getAllUsers, updateUser };

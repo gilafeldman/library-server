@@ -1,3 +1,7 @@
+
+require('dotenv').config({ quiet: true });
+
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
@@ -12,29 +16,27 @@ const userRoutes = require('./routes/user.route');
 const app = express();
 const PORT = 5000;
 
-// ---- third-party middlewares ----
-app.use(cors()); // any client project may call this server
-app.use(express.json()); // reads JSON bodies into req.body
+
+app.use(cors()); 
+app.use(express.json()); 
 if (app.get('env') === 'development') {
-  app.use(morgan('dev')); // prints every request - development only
+  app.use(morgan('dev')); 
 }
 
-// ---- custom middlewares (order matters: currentDate must come first) ----
 app.use(currentDate);
 app.use(printDateOnGet);
 app.use(closedOn([
-  { day: 5, fromHour: 12, toHour: 24 }, // Friday from 12:00
-  { day: 6, fromHour: 0, toHour: 22 }, // Saturday until 22:00
+  { day: 5, fromHour: 12, toHour: 24 }, 
+  { day: 6, fromHour: 0, toHour: 22 }, 
 ]));
 
-// ---- routes ----
+
+app.use(express.static(path.join(__dirname, 'public')));
 app.all('/', (req, res) => {
   res.send(`Welcome to the library server! (${req.method} request)`);
 });
 app.use('/books', bookRoutes);
 app.use('/users', userRoutes);
-
-// ---- error middlewares - always last ----
 app.use(notFound);
 app.use(errorHandler);
 
