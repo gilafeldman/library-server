@@ -1,5 +1,3 @@
-
-
 const closedOn = (closingTimes) => (req, res, next) => {
   const date = req.currentDate;
   const day = date.getDay();

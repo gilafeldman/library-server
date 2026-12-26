@@ -1,21 +1,20 @@
-
-
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
-const { PUBLIC_DIR } = require('../middlewares/upload'); 
+const { PUBLIC_DIR } = require('../middlewares/upload');
 const Book = require('../models/book.model');
 const User = require('../models/user.model');
 
 const { CATEGORIES } = Book;
 
+const MAX_BORROWED_BOOKS = 3;
+const LOAN_DAYS = 14;
 
 const httpError = (status, message) => {
   const error = new Error(message);
   error.status = status;
   return error;
 };
-
 
 const EDITABLE_FIELDS = ['name', 'price', 'categories', 'supplier'];
 
@@ -60,7 +59,6 @@ const getAllBooks = async (req, res, next) => {
   }
 };
 
-// GET /books/:id
 const getBookById = async (req, res, next) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) {
@@ -78,7 +76,6 @@ const getBookById = async (req, res, next) => {
   }
 };
 
-// POST /books
 const addBook = async (req, res, next) => {
   try {
     const book = await Book.create(pickEditable(req.body));
@@ -88,18 +85,15 @@ const addBook = async (req, res, next) => {
   }
 };
 
-
 const updateBook = async (req, res, next) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) {
     return next(httpError(400, `"${id}" is not a valid book code`));
   }
 
-
   const updates = pickEditable(req.body);
   const update = { $set: updates };
 
- 
   if (req.method === 'PUT' && updates.supplier === undefined) {
     update.$unset = { supplier: 1 };
   }
@@ -115,7 +109,6 @@ const updateBook = async (req, res, next) => {
   }
 };
 
-
 const getBooksByCategory = async (req, res, next) => {
   const category = req.params.category.trim().toLowerCase();
   if (!CATEGORIES.includes(category)) {
@@ -130,10 +123,9 @@ const getBooksByCategory = async (req, res, next) => {
   }
 };
 
-
 const borrowBook = async (req, res, next) => {
   const { id } = req.params;
-  const userId = req.body?.userId ?? req.user.id; 
+  const userId = req.body?.userId ?? req.user.id;
   if (!mongoose.isValidObjectId(id)) {
     return next(httpError(400, `"${id}" is not a valid book code`));
   }
@@ -146,6 +138,10 @@ const borrowBook = async (req, res, next) => {
     const user = await User.findById(userId);
     if (!user) {
       return next(httpError(404, `User ${userId} not found`));
+    }
+
+    if (user.borrowedBooks.length >= MAX_BORROWED_BOOKS) {
+      return next(httpError(409, `User ${userId} already has ${MAX_BORROWED_BOOKS} borrowed books - return a book first`));
     }
 
     const book = await Book.findOneAndUpdate(
@@ -165,9 +161,12 @@ const borrowBook = async (req, res, next) => {
       return next(httpError(409, `Book ${id} is already borrowed`));
     }
 
+    const returnDate = new Date(req.currentDate);
+    returnDate.setDate(returnDate.getDate() + LOAN_DAYS);
+
     await User.updateOne(
       { _id: user._id },
-      { $push: { borrowedBooks: { code: book._id, name: book.name } } },
+      { $push: { borrowedBooks: { code: book._id, name: book.name, returnDate } } },
     );
 
     res.json(book);
@@ -175,7 +174,6 @@ const borrowBook = async (req, res, next) => {
     next(error);
   }
 };
-
 
 const returnBook = async (req, res, next) => {
   const { id } = req.params;
@@ -225,7 +223,6 @@ const deleteBook = async (req, res, next) => {
     next(error);
   }
 };
-
 
 const uploadBookImage = async (req, res, next) => {
   const { id } = req.params;

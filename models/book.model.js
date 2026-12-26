@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
-const Joi = require('joi'); 
-const { objectId } = require('../middlewares/validate'); 
+const Joi = require('joi');
+const { objectId } = require('../middlewares/validate');
 
 const CATEGORIES = ['kids', 'youth', 'novel', 'history', 'science', 'cooking', 'judaism'];
 
@@ -12,7 +12,6 @@ const supplierSchema = new mongoose.Schema(
   },
   { _id: false },
 );
-
 
 const borrowSchema = new mongoose.Schema(
   {
@@ -28,7 +27,7 @@ const bookSchema = new mongoose.Schema(
       type: String,
       required: [true, 'name is required'],
       trim: true,
-      unique: true, 
+      unique: true,
       minlength: [2, 'name must have 2-20 characters'],
       maxlength: [20, 'name must have 2-20 characters'],
     },
@@ -63,7 +62,6 @@ const bookSchema = new mongoose.Schema(
   },
 );
 
-
 const SUPPLIER_PHONE = /^0(?:5\d|7\d|[2-489])-?\d{7}$/;
 
 const supplierJoi = Joi.object({
@@ -79,7 +77,7 @@ const bookJoi = {
   create: Joi.object({
     name: Joi.string().trim().min(2).max(20).required(),
     price: Joi.number().min(0).required(),
-    categories: categoriesJoi.default([]), // לא נשלח -> מערך ריק
+    categories: categoriesJoi.default([]),
     supplier: supplierJoi,
   }),
 
@@ -94,7 +92,6 @@ const bookJoi = {
     userId: objectId,
   }),
 };
-
 
 const Book = mongoose.model('Book', bookSchema);
 

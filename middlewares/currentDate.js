@@ -1,9 +1,7 @@
-
 const currentDate = (req, res, next) => {
   req.currentDate = new Date();
   next();
 };
-
 
 const printDateOnGet = (req, res, next) => {
   if (req.method === 'GET') {

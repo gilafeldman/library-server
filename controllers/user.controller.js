@@ -1,5 +1,3 @@
-
-
 const User = require('../models/user.model');
 
 const { generateToken } = User;
@@ -9,7 +7,6 @@ const httpError = (status, message) => {
   error.status = status;
   return error;
 };
-
 
 const getAllUsers = async (req, res, next) => {
   try {
@@ -26,12 +23,11 @@ const signUp = async (req, res, next) => {
   try {
     const user = await User.create({ username, email, phone, password });
     const token = generateToken(user);
-    res.status(201).json({ token, user }); // 201 = נוצר בהצלחה
+    res.status(201).json({ token, user });
   } catch (error) {
     next(error);
   }
 };
-
 
 const signIn = async (req, res, next) => {
   const { email, password } = req.body;
@@ -65,7 +61,7 @@ const updateUser = async (req, res, next) => {
     await user.save();
     res.json(user);
   } catch (error) {
-    next(error); 
+    next(error);
   }
 };
 

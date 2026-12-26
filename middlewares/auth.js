@@ -1,5 +1,4 @@
-
-const jwt = require('jsonwebtoken'); 
+const jwt = require('jsonwebtoken');
 
 const httpError = (status, message) => {
   const error = new Error(message);
@@ -17,7 +16,7 @@ const checkAuth = (req, res, next) => {
 
   try {
     req.user = jwt.verify(token, process.env.JWT_SECRET);
-    next(); 
+    next();
   } catch (error) {
     if (error.name === 'TokenExpiredError') {
       return next(httpError(401, 'Token expired - please sign in again'));

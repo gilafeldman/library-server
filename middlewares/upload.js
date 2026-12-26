@@ -1,5 +1,3 @@
-
-
 const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
@@ -21,19 +19,18 @@ const storage = multer.diskStorage({
   },
 });
 
-
 const fileFilter = (req, file, cb) => {
   if (file.mimetype.startsWith('image/')) {
-    cb(null, true); 
+    cb(null, true);
   } else {
-    cb(httpError(400, 'Only image files are allowed')); 
+    cb(httpError(400, 'Only image files are allowed'));
   }
 };
 
 const uploadImage = multer({
   storage,
   fileFilter,
-  limits: { fileSize: 1024 * 1024 }, 
+  limits: { fileSize: 1024 * 1024 },
 });
 
 module.exports = { uploadImage, PUBLIC_DIR };

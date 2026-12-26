@@ -8,12 +8,12 @@ const {
   borrowBook,
   returnBook,
   deleteBook,
-  uploadBookImage, 
+  uploadBookImage,
 } = require('../controllers/books.controller');
-const { bookJoi } = require('../models/book.model'); 
+const { bookJoi } = require('../models/book.model');
 const { validate, idJoi } = require('../middlewares/validate');
-const { checkAuth } = require('../middlewares/auth'); 
-const { uploadImage } = require('../middlewares/upload'); 
+const { checkAuth } = require('../middlewares/auth');
+const { uploadImage } = require('../middlewares/upload');
 
 const router = express.Router();
 
@@ -27,6 +27,5 @@ router.delete('/:id', validate(idJoi, 'params'), deleteBook);
 router.patch('/:id/borrow', checkAuth, validate(idJoi, 'params'), validate(bookJoi.borrow), borrowBook);
 router.patch('/:id/return', validate(idJoi, 'params'), returnBook);
 router.patch('/:id/image', validate(idJoi, 'params'), uploadImage.single('image'), uploadBookImage);
-
 
 module.exports = router;
